@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.playwright-mcp/
+
+# Simulator inputs and outputs
+scenarios/
+*.json
+*.csv
+
+# Local working notes and generated figures
+/design/
+/docs/*.md
+/checks/*.svg
+/checks/render_mockup.py
+
+# Real table schemas stay local; only the example is published
+/examples/*.cql
+!/examples/table.cql
+
+# Review correspondence
+UCS_*.md

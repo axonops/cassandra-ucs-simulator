@@ -1,0 +1,842 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UCS Compaction Scope</title>
+<style>
+:root{
+  --ground:#F3F5F8; --surface:#FFFFFF; --lane:#E9EDF2; --lane-alt:#E2E8EF;
+  --grid:#C7D2DE; --rule:#DBE2EA; --ink:#131E29; --ink-2:#35485B; --muted:#5A6B7C;
+  --accent:#0E8F86; --accent-soft:#D9EFEC; --alert:#BE5236; --alert-soft:#F7E3DE;
+  --d-compacted:#3B7CA5; --d-streamed:#BB4F80; --d-flushed:#B8822B; --d-other:#7A8794;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#0D131A; --surface:#151D26; --lane:#1C2732; --lane-alt:#212D3A;
+    --grid:#2C3A48; --rule:#24313E; --ink:#E7EDF3; --ink-2:#B9C7D4; --muted:#8795A4;
+    --accent:#2FC0B3; --accent-soft:#14312F; --alert:#E07A5C; --alert-soft:#33201A;
+    --d-compacted:#5E9EC6; --d-streamed:#D97AA5; --d-flushed:#D6A24E; --d-other:#8895A3;
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--sans);
+  font-size:13px;display:flex;flex-direction:column;overflow:hidden}
+
+header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;
+  padding:10px 16px;border-bottom:1px solid var(--rule);background:var(--surface)}
+header h1{font-size:13px;font-weight:600;margin:0;letter-spacing:-.01em}
+header .opt{font-family:var(--mono);font-size:11px;color:var(--muted)}
+header .spacer{flex:1}
+.badge{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;
+  padding:3px 7px;border-radius:3px;background:var(--lane);color:var(--ink-2)}
+
+.bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:8px 16px;border-bottom:1px solid var(--rule);background:var(--surface)}
+.bar label{font-family:var(--mono);font-size:10px;letter-spacing:.09em;
+  text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:6px}
+select,button{font-family:var(--sans);font-size:12px;color:var(--ink);
+  background:var(--ground);border:1px solid var(--rule);border-radius:4px;padding:3px 7px}
+button{cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-dark] button.on{color:#08211F}
+input[type=range]{accent-color:var(--accent);width:260px}
+.tickread{font-family:var(--mono);font-size:11px;color:var(--ink-2);min-width:112px}
+.chip{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:10px;
+  border:1px solid var(--rule);background:var(--ground);cursor:pointer;color:var(--muted)}
+.chip.on{color:var(--ink);border-color:currentColor}
+.chip.more{cursor:default;font-style:italic}
+.chip i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;
+  vertical-align:-1px}
+
+#alert{display:none;padding:8px 16px;background:var(--alert-soft);
+  border-bottom:1px solid var(--rule);font-size:12px;color:var(--ink)}
+#alert b{font-family:var(--mono);font-weight:600;color:var(--alert)}
+
+main{flex:1;display:flex;min-height:0}
+#mapwrap{flex:1;overflow:auto;position:relative}
+#map{display:block}
+aside{width:290px;flex:none;border-left:1px solid var(--rule);background:var(--surface);
+  overflow-y:auto;padding:12px 14px}
+aside h2{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--muted);margin:0 0 8px;font-weight:600}
+aside .empty{color:var(--muted);font-size:12px;line-height:1.5}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12px;margin:0 0 14px}
+.kv dt{font-family:var(--mono);font-size:10.5px;color:var(--muted);white-space:nowrap}
+.kv dd{margin:0;font-family:var(--mono);font-size:11px;color:var(--ink);
+  overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.dim2{color:var(--muted)}
+.pill{display:inline-block;font-family:var(--mono);font-size:10px;padding:1px 6px;
+  border-radius:3px;background:var(--lane);color:var(--ink-2)}
+.linklist{list-style:none;margin:0 0 14px;padding:0;font-family:var(--mono);font-size:11px}
+.linklist li{padding:3px 0;border-bottom:1px solid var(--rule);cursor:pointer;color:var(--ink-2)}
+.linklist li:hover{color:var(--accent)}
+
+#strips{border-top:1px solid var(--rule);background:var(--surface);flex:none}
+#strips canvas{display:block;width:100%}
+.striplabel{font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--muted);padding:6px 16px 0}
+
+#tip{position:fixed;pointer-events:none;z-index:20;display:none;max-width:320px;
+  background:var(--surface);border:1px solid var(--rule);border-radius:5px;
+  box-shadow:0 6px 24px rgba(0,0,0,.18);padding:8px 10px;font-family:var(--mono);
+  font-size:11px;line-height:1.5;color:var(--ink)}
+#tip b{color:var(--accent)}
+#tip .dim{color:var(--muted)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="title">UCS Compaction Scope</h1>
+  <span class="badge" id="kind">–</span>
+  <span class="opt" id="opts"></span>
+  <span class="spacer"></span>
+  <span class="opt" id="stats"></span>
+</header>
+
+<div class="bar">
+  <label>Tick
+    <input type="range" id="scrub" min="0" max="0" value="0" step="1">
+    <span class="tickread" id="tickread">0</span>
+  </label>
+  <button id="play">Play</button>
+  <label>Colour
+    <select id="colourby">
+      <option value="origin">origin</option>
+      <option value="group">group</option>
+      <option value="level">level</option>
+      <option value="size">size</option>
+      <option value="age">age</option>
+    </select>
+  </label>
+  <label>Lanes
+    <select id="lanemode">
+      <option value="stable">stable</option>
+      <option value="compact">compact</option>
+    </select>
+  </label>
+  <label>Shard grid
+    <select id="gridmode">
+      <option value="band">per band</option>
+      <option value="top">top band</option>
+      <option value="sel">selected file</option>
+      <option value="none">off</option>
+    </select>
+  </label>
+  <span id="chips"></span>
+  <button id="reset">Reset zoom</button>
+</div>
+
+<div id="alert"></div>
+
+<main>
+  <div id="mapwrap"><canvas id="map"></canvas></div>
+  <aside>
+    <div id="panel"><h2>Selection</h2>
+      <p class="empty">Click an SSTable to pin it, or a compaction bar in the timeline
+      below. Hover for details. Scroll to zoom the token axis, drag to pan.</p></div>
+  </aside>
+</main>
+
+<div id="strips">
+  <div class="striplabel" id="ganttlabel">Compactions by slot</div>
+  <canvas id="gantt" height="86"></canvas>
+  <div class="striplabel">Live SSTables &amp; pending compactions</div>
+  <canvas id="series" height="70"></canvas>
+</div>
+
+<div id="tip"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const clamp = (v,a,b) => v<a?a:(v>b?b:v);
+const DPR = () => window.devicePixelRatio || 1;
+
+let REC=null, SST=null, BANDS=[], GRIDS={}, GROUPS=[];
+let tick=0, live=new Set(), groupOf=new Map(), lastTick=-1;
+let sel=null, selComp=null, playing=null;
+let colourBy="origin", gridMode="band", laneMode="stable";
+let hidden={origin:new Set(), group:new Set()};
+let zoom={a:0,b:1}, drag=null;
+let lanes=[], hit=[], frameCache={};
+
+const CSS = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+const ORIGIN_VARS = {compacted:"--d-compacted", streamed:"--d-streamed",
+                     flushed:"--d-flushed"};
+
+function bytes(n){
+  if(n===null||n===undefined) return "–";
+  const u=["B","KiB","MiB","GiB","TiB","PiB"]; let i=0; n=+n;
+  while(Math.abs(n)>=1024 && i<u.length-1){n/=1024;i++;}
+  return (i===0?n.toFixed(0):n.toPrecision(3))+" "+u[i];
+}
+function frac(x){
+  if(x<=0) return "0";
+  if(x>=0.01) return (x*100).toFixed(2)+"% of ring";
+  return "1/"+Math.round(1/x).toLocaleString();
+}
+function secs(s){
+  if(!s) return "–";
+  if(s<90) return s.toFixed(0)+"s";
+  if(s<5400) return (s/60).toFixed(1)+"m";
+  return (s/3600).toFixed(1)+"h";
+}
+
+/* ---------- replay ---------- */
+function materialise(t){
+  if(t<lastTick || lastTick<0){ live=new Set(); groupOf=new Map(); lastTick=-1; }
+  for(const f of REC.frames){
+    if(f.t<=lastTick) continue;
+    if(f.t>t) break;
+    for(const id of (f.del||[])) live.delete(id);
+    for(const id of (f.add||[])) live.add(id);
+    for(const [id,g] of (f.mv||[])) groupOf.set(id,g);
+    lastTick=f.t;
+  }
+  lastTick=t;
+}
+function frameAt(t){
+  if(frameCache[t]) return frameCache[t];
+  let best=REC.frames[0];
+  for(const f of REC.frames){ if(f.t<=t) best=f; else break; }
+  return (frameCache[t]=best);
+}
+function groupIndex(id){
+  const g=groupOf.get(id);
+  return g===undefined ? (SST[id].g||0) : g;
+}
+
+/* ---------- layout ---------- */
+const LANE_MIN=34, LANE_MAX=132, LANE_GAP=6, GROUP_GAP=22,
+      PAD_L=104, PAD_R=14, PAD_T=10, HEAD=20;
+let LANE_H=LANE_MIN;
+
+function groupWeight(){
+  // How many frames each group holds files for.  Long-lived groups
+  // (unrepaired, repaired) sort above short-lived pending-repair sessions, so
+  // the panels that matter are on screen without scrolling past empty ones.
+  if(groupWeight._cache) return groupWeight._cache;
+  const w=new Map(), livenow=new Set(), gnow=new Map();
+  for(const f of REC.frames){
+    for(const id of (f.del||[])) livenow.delete(id);
+    for(const id of (f.add||[])) livenow.add(id);
+    for(const [id,g] of (f.mv||[])) gnow.set(id,g);
+    const seen=new Set();
+    for(const id of livenow){
+      const g=gnow.has(id)?gnow.get(id):(SST[id].g||0);
+      seen.add(g);
+    }
+    for(const g of seen) w.set(g,(w.get(g)||0)+1);
+  }
+  return (groupWeight._cache=w);
+}
+
+function stableLanes(){
+  // Every (group, band) pair the recording ever populates.  Reserving a slot
+  // for each keeps the canvas a constant height: during playback lanes fill
+  // and empty in place instead of appearing and shoving everything down.
+  if(stableLanes._cache) return stableLanes._cache;
+  const moved=new Map();
+  for(const f of REC.frames) for(const [id,g] of (f.mv||[])){
+    if(!moved.has(id)) moved.set(id,new Set());
+    moved.get(id).add(g);
+  }
+  const pairs=new Set();
+  for(const [k,s] of Object.entries(SST)){
+    const id=+k, gs=new Set([s.g||0]);
+    for(const g of (moved.get(id)||[])) gs.add(g);
+    for(const g of gs) pairs.add(g+":"+s.lvl);
+  }
+  const out=[...pairs].map(p=>{const [g,l]=p.split(":").map(Number);return {g:g,lvl:l};});
+  const w=groupWeight();
+  out.sort((a,b)=> (w.get(b.g)||0)-(w.get(a.g)||0) || a.g-b.g || a.lvl-b.lvl);
+  return (stableLanes._cache=out);
+}
+
+function visibleGroups(){
+  const used=new Map();
+  for(const id of live){
+    const g=groupIndex(id);
+    if(hidden.group.has(g)) continue;
+    if(hidden.origin.has(SST[id].o)) continue;
+    if(!used.has(g)) used.set(g,new Map());
+    const byBand=used.get(g);
+    const lvl=SST[id].lvl;
+    if(!byBand.has(lvl)) byBand.set(lvl,[]);
+    byBand.get(lvl).push(id);
+  }
+  return used;
+}
+
+function layout(){
+  const groups=visibleGroups();
+  // "stable" reserves a slot for every (group, band) the run ever populates, so
+  // the canvas never resizes and nothing shifts under the cursor during
+  // playback.  "compact" shows only what is populated right now, which is far
+  // shorter but jumps as groups come and go.
+  let slots;
+  if(laneMode==="compact"){
+    slots=[];
+    const w=groupWeight();
+    for(const g of [...groups.keys()].sort((a,b)=>(w.get(b)||0)-(w.get(a)||0)||a-b))
+      for(const lvl of [...groups.get(g).keys()].sort((a,b)=>a-b))
+        slots.push({g:g,lvl:lvl});
+  } else {
+    slots=stableLanes();
+  }
+  slots=slots.filter(s=>!hidden.group.has(s.g));
+  lanes=[];
+  const order=[...new Set(slots.map(s=>s.g))];
+  const headCount=(order.length>1||GROUPS.length>1)?order.length:0;
+  const avail=($("#mapwrap").clientHeight||400)-PAD_T-16
+              -headCount*HEAD-order.length*GROUP_GAP;
+  LANE_H=slots.length ? clamp(Math.floor(avail/slots.length)-LANE_GAP,LANE_MIN,LANE_MAX)
+                      : LANE_MIN;
+  let y=PAD_T, lastGroup=null;
+  for(const slot of slots){
+    if(slot.g!==lastGroup){
+      if(lastGroup!==null) y+=GROUP_GAP;
+      lastGroup=slot.g;
+      if(headCount){
+        const byBand=groups.get(slot.g);
+        const n=byBand?[...byBand.values()].reduce((a,v)=>a+v.length,0):0;
+        lanes.push({kind:"head", group:slot.g, y:y, h:HEAD, n:n});
+        y+=HEAD;
+      }
+    }
+    const band=BANDS.find(b=>b.level===slot.lvl)
+               || {level:slot.lvl,T:0,F:0,min:0,max:1,sc:1};
+    const byBand=groups.get(slot.g);
+    lanes.push({kind:"band", group:slot.g, band:band,
+                ids:(byBand&&byBand.get(slot.lvl))||[], y:y, h:LANE_H});
+    y+=LANE_H+LANE_GAP;
+  }
+  return Math.max(y+10, 200);
+}
+
+/* ---------- colour ---------- */
+function fillFor(id){
+  const s=SST[id];
+  if(colourBy==="origin") return CSS(ORIGIN_VARS[s.o]||"--d-other");
+  if(colourBy==="group"){
+    const hues=[195,330,42,150,270,15];
+    const h=hues[groupIndex(id)%hues.length];
+    return `hsl(${h} 46% ${document.body.dataset.dark?"62%":"44%"})`;
+  }
+  if(colourBy==="level"){
+    const n=Math.max(1,BANDS.length-1);
+    const l=clamp(s.lvl/n,0,1);
+    return `hsl(${210-l*170} 50% ${document.body.dataset.dark?"62%":"45%"})`;
+  }
+  if(colourBy==="size"){
+    const l=clamp(Math.log10(Math.max(s.sz,1))/11,0,1);
+    return `hsl(205 ${20+l*45}% ${document.body.dataset.dark?(30+l*45):(72-l*40)}%)`;
+  }
+  if(colourBy==="age"){
+    let lo=Infinity,hi=-Infinity;
+    for(const i of live){ lo=Math.min(lo,SST[i].ts); hi=Math.max(hi,SST[i].ts); }
+    const l=hi>lo?clamp((s.ts-lo)/(hi-lo),0,1):0.5;
+    return `hsl(${28+l*160} 45% ${document.body.dataset.dark?"60%":"46%"})`;
+  }
+  return CSS("--d-other");
+}
+
+function referenceGrid(band){
+  if(gridMode==="none") return null;
+  if(gridMode==="band") return GRIDS[band.sc];
+  if(gridMode==="top"){
+    const top=BANDS[BANDS.length-1];
+    return GRIDS[top?top.sc:band.sc];
+  }
+  if(gridMode==="sel") return sel!==null ? GRIDS[SST[sel].sc] : null;
+  return null;
+}
+
+/* ---------- draw ---------- */
+function draw(){
+  const cv=$("#map"), wrap=$("#mapwrap");
+  const h=layout();
+  const w=Math.max(wrap.clientWidth,520);
+  const dpr=DPR();
+  cv.width=w*dpr; cv.height=h*dpr;
+  cv.style.width=w+"px"; cv.style.height=h+"px";
+  const g=cv.getContext("2d");
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,h);
+
+  const plotW=w-PAD_L-PAD_R;
+  const X = v => PAD_L+((v-zoom.a)/(zoom.b-zoom.a))*plotW;
+  hit=[];
+
+  const f=frameAt(tick);
+  const pickIds=new Set();
+  for(const p of (f.pick||[])) for(const id of p.in) pickIds.add(id);
+  const inflightIds=new Set(), ghostIds=new Set();
+  for(const fr of REC.frames){
+    for(const c of (fr.comp||[])){
+      if(c.t0<=tick && tick<=c.t1) for(const id of c.in) inflightIds.add(id);
+    }
+  }
+  if(selComp){ for(const id of selComp.in) pickIds.add(id); for(const id of selComp.out) ghostIds.add(id); }
+
+  const laneBg=CSS("--lane"), laneAlt=CSS("--lane-alt"), gridC=CSS("--grid"),
+        muted=CSS("--muted"), ink=CSS("--ink"), accent=CSS("--accent"), alert=CSS("--alert");
+  const dimming = sel!==null || selComp!==null;
+
+  for(const L of lanes){
+    if(L.kind==="head"){
+      g.fillStyle=muted;
+      g.font="600 10px "+CSS("--mono");
+      g.fillText((GROUPS[L.group]||("group "+L.group)).toUpperCase()+"  ·  "+L.n+" sstables",
+                 PAD_L, L.y+13);
+      g.strokeStyle=CSS("--rule"); g.lineWidth=1;
+      g.beginPath(); g.moveTo(PAD_L,L.y+17.5); g.lineTo(PAD_L+plotW,L.y+17.5); g.stroke();
+      continue;
+    }
+    const b=L.band;
+    const masked=(f.mask||[]).some(m=>m.grp===L.group && m.lvl===b.level);
+
+    g.fillStyle = masked ? CSS("--alert-soft") : (b.level%2 ? laneAlt : laneBg);
+    g.globalAlpha = L.ids.length ? 1 : 0.45;
+    g.beginPath(); g.roundRect(PAD_L,L.y,plotW,L.h,3); g.fill();
+    g.globalAlpha = 1;
+
+    const edges=referenceGrid(b);
+    if(edges){
+      g.strokeStyle=gridC; g.lineWidth=1;
+      g.beginPath();
+      for(let i=1;i<edges.length-1;i++){
+        const ex=X(edges[i]);
+        if(ex<PAD_L-1||ex>PAD_L+plotW+1) continue;
+        g.moveTo(Math.round(ex)+0.5,L.y); g.lineTo(Math.round(ex)+0.5,L.y+L.h);
+      }
+      g.stroke();
+    }
+
+    // band label
+    g.font="600 11px "+CSS("--mono");
+    g.fillStyle=masked?alert:ink;
+    g.fillText("L"+b.level, 8, L.y+13);
+    g.font="10px "+CSS("--mono");
+    g.fillStyle=muted;
+    g.fillText("T="+b.T+"  "+b.sc+"sh", 8, L.y+26);
+    g.fillText(bytes(b.min), 8, L.y+38);
+
+    // files
+    const lo=Math.log(Math.max(b.min,1)), hi=Math.log(Math.max(b.max,b.min*2,2));
+    const ids=L.ids.slice().sort((p,q)=>SST[q].sz-SST[p].sz);
+    for(const id of ids){
+      const s=SST[id];
+      let x0=X(s.x0), x1=X(s.x1);
+      if(x1<PAD_L || x0>PAD_L+plotW) continue;
+      const wpx=Math.max(2.5, x1-x0);
+      x0=Math.max(x0,PAD_L-2);
+      const d=Math.log(Math.max(s.d,1));
+      const fr=hi>lo?clamp((d-lo)/(hi-lo),0,1):0;
+      const by=L.y+L.h-10-fr*(L.h-20);
+      const bh=8;
+
+      const isSel = id===sel, inPick=pickIds.has(id), isGhost=ghostIds.has(id),
+            isFlight=inflightIds.has(id);
+      g.globalAlpha = dimming && !isSel && !inPick && !isGhost ? 0.22 : 0.88;
+      g.fillStyle = fillFor(id);
+      const bw=Math.min(wpx,plotW+4);
+      g.beginPath();
+      if(bw>=20) g.roundRect(x0,by,bw,bh,1.5); else g.rect(x0,by,bw,bh);
+      g.fill();
+
+      // crosses a boundary of the reference grid?
+      if(edges && wpx>3){
+        let crosses=false;
+        const eps=Math.max(1e-9,(s.x1-s.x0)*1e-4);
+        for(let i=1;i<edges.length-1;i++){
+          if(s.x0+eps<edges[i] && edges[i]<s.x1-eps){crosses=true;break;}
+        }
+        if(crosses){
+          g.save();
+          g.beginPath(); g.rect(x0,by,bw,bh); g.clip();
+          g.strokeStyle=document.body.dataset.dark?"rgba(255,255,255,.55)":"rgba(255,255,255,.75)";
+          g.lineWidth=1;
+          g.beginPath();
+          for(let px=x0-bh;px<x0+wpx+bh;px+=4){ g.moveTo(px,by+bh); g.lineTo(px+bh,by); }
+          g.stroke(); g.restore();
+        }
+      }
+      g.globalAlpha=1;
+      if(isFlight){
+        g.strokeStyle=CSS("--d-flushed"); g.lineWidth=1.4;
+        g.beginPath(); g.roundRect(x0-.7,by-.7,bw+1.4,bh+1.4,2); g.stroke();
+      }
+      if(inPick||isSel){
+        g.strokeStyle=isSel?ink:accent; g.lineWidth=1.8;
+        g.beginPath(); g.roundRect(x0-1,by-1,bw+2,bh+2,2.5); g.stroke();
+      }
+      if(isGhost){
+        g.setLineDash([3,2]); g.strokeStyle=accent; g.lineWidth=1.4;
+        g.beginPath(); g.roundRect(x0-1,by-1,bw+2,bh+2,2.5); g.stroke();
+        g.setLineDash([]);
+      }
+      hit.push({id:id,x0:x0-3,x1:x0+wpx+3,y0:by-3,y1:by+bh+3});
+    }
+  }
+  drawGantt(); drawSeries(); updateAlert(f);
+}
+
+/* ---------- strips ---------- */
+function stripSetup(cv){
+  const dpr=DPR(), w=cv.parentElement.clientWidth, h=cv.height/(cv._dpr||1)||cv.height;
+  cv._dpr=dpr;
+  const hh=cv.getAttribute("height")|0;
+  cv.width=w*dpr; cv.height=hh*dpr;
+  cv.style.width=w+"px"; cv.style.height=hh+"px";
+  const g=cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,hh);
+  return {g,w,h:hh};
+}
+let ganttRows=[];
+function drawGantt(){
+  const {g,w,h}=stripSetup($("#gantt"));
+  const comps=[];
+  for(const f of REC.frames) for(const c of (f.comp||[])) comps.push(c);
+  $("#ganttlabel").textContent = comps.length
+    ? "Compactions by slot — "+comps.length+" completed"
+    : "Compactions by slot — none completed";
+  const T=Math.max(1,REC.meta.ticks-1);
+  const padL=64, plotW=w-padL-12;
+  const slots=[];
+  comps.sort((a,b)=>a.t0-b.t0||a.t1-b.t1);
+  ganttRows=[];
+  for(const c of comps){
+    let idx=slots.findIndex(s=>s.length===0||s[s.length-1].t1<c.t0);
+    if(idx<0){ slots.push([]); idx=slots.length-1; }
+    slots[idx].push(c);
+  }
+  const rowH=Math.max(8,Math.min(20,(h-16)/Math.max(1,slots.length)));
+  g.font="10px "+CSS("--mono");
+  for(let i=0;i<slots.length;i++){
+    const y=6+i*(rowH+2);
+    if(y+rowH>h) break;
+    g.fillStyle=CSS("--lane");
+    g.beginPath(); g.roundRect(padL,y,plotW,rowH,2); g.fill();
+    g.fillStyle=CSS("--muted");
+    g.fillText("slot "+(i+1),8,y+rowH-2);
+    for(const c of slots[i]){
+      const x0=padL+(c.t0/T)*plotW, x1=padL+((c.t1+1)/T)*plotW;
+      const bw=Math.max(2,x1-x0);
+      g.globalAlpha=(selComp===c)?1:.82;
+      g.fillStyle=CSS(BANDS.length && c.lvl>=BANDS[BANDS.length-1].level-1
+                      ? "--d-compacted" : "--d-flushed");
+      // A hairline gap keeps adjacent compactions legible as separate bars.
+      g.beginPath(); g.rect(x0+0.5,y+1,Math.max(1,bw-1),rowH-2); g.fill();
+      g.globalAlpha=1;
+      if(selComp===c){ g.strokeStyle=CSS("--ink"); g.lineWidth=1.5;
+        g.beginPath(); g.roundRect(x0-1,y,bw+2,rowH,2.5); g.stroke(); }
+      ganttRows.push({c:c,x0:x0,x1:x0+bw,y0:y,y1:y+rowH});
+    }
+  }
+  // playhead
+  const px=padL+(tick/T)*plotW;
+  g.strokeStyle=CSS("--accent"); g.lineWidth=1.5;
+  g.beginPath(); g.moveTo(px,0); g.lineTo(px,h); g.stroke();
+}
+function drawSeries(){
+  const {g,w,h}=stripSetup($("#series"));
+  const padL=64, plotW=w-padL-12, T=Math.max(1,REC.meta.ticks-1);
+  let maxLive=1, maxPend=1;
+  for(const f of REC.frames){ maxLive=Math.max(maxLive,f.stat.live); maxPend=Math.max(maxPend,f.stat.pending); }
+  const yLive=v=>h-6-(v/maxLive)*(h-18);
+  const yPend=v=>h-6-(v/maxPend)*(h-18);
+  g.fillStyle=CSS("--lane");
+  g.beginPath(); g.roundRect(padL,4,plotW,h-10,2); g.fill();
+  g.save(); g.beginPath(); g.rect(padL,4,plotW,h-10); g.clip();
+  // pending as an area behind
+  g.beginPath(); g.moveTo(padL,h-6);
+  for(const f of REC.frames) g.lineTo(padL+(f.t/T)*plotW, yPend(f.stat.pending));
+  g.lineTo(padL+plotW,h-6); g.closePath();
+  g.fillStyle=CSS("--d-flushed"); g.globalAlpha=.28; g.fill(); g.globalAlpha=1;
+  // live count line
+  g.beginPath();
+  REC.frames.forEach((f,i)=>{ const x=padL+(f.t/T)*plotW, y=yLive(f.stat.live);
+    i?g.lineTo(x,y):g.moveTo(x,y); });
+  g.strokeStyle=CSS("--d-compacted"); g.lineWidth=1.6; g.stroke();
+  const cur=frameAt(tick);
+  const cx=padL+(cur.t/T)*plotW;
+  g.fillStyle=CSS("--d-compacted");
+  g.beginPath(); g.arc(cx,yLive(cur.stat.live),3,0,7); g.fill();
+  g.restore();
+  g.strokeStyle=CSS("--accent"); g.lineWidth=1.5;
+  g.beginPath(); g.moveTo(cx,0); g.lineTo(cx,h); g.stroke();
+  g.font="10px "+CSS("--mono"); g.fillStyle=CSS("--muted");
+  g.fillText("live "+cur.stat.live,8,14);
+  g.fillStyle=CSS("--d-flushed");
+  g.fillText("pending "+cur.stat.pending,8,h-6);
+}
+
+/* ---------- alert ---------- */
+function updateAlert(f){
+  const el=$("#alert");
+  const m=(f.mask||[])[0];
+  if(!m){ el.style.display="none"; return; }
+  el.style.display="block";
+  el.innerHTML="<b>Compaction is masked.</b> Level <b>L"+m.lvl+"</b> has overlap "+
+    m.ovl+" against a threshold of "+m.T+" — it has no work of its own, but it holds the "+
+    "highest overlap, so UCS suppresses every other level's pick while still reporting <b>"+
+    m.pending+"</b> pending compaction"+(m.pending===1?"":"s")+
+    (GROUPS.length>1?" in "+GROUPS[m.grp]:"")+".";
+}
+
+/* ---------- panel ---------- */
+function showPanel(){
+  const p=$("#panel");
+  if(selComp){
+    const c=selComp;
+    p.innerHTML="<h2>Compaction</h2>"+
+      dl([["level","L"+c.lvl],["overlap",c.ovl],["reads",bytes(c.bytes)],
+          ["duration",c.secs?secs(c.secs):"<span class='dim2'>untimed</span>"],
+          ["step",c.t0===c.t1?String(c.t0):c.t0+" → "+c.t1],
+          ["inputs",c.in.length],["outputs",c.out.length],
+          ["group",GROUPS[c.grp]||"–"]])+
+      "<h2>Inputs</h2><ul class='linklist'>"+
+      c.in.map(id=>"<li data-id='"+id+"'>"+(SST[id]?SST[id].n+" · "+bytes(SST[id].sz):id)+"</li>").join("")+
+      "</ul><h2>Outputs</h2><ul class='linklist'>"+
+      c.out.map(id=>"<li data-id='"+id+"'>"+(SST[id]?SST[id].n+" · "+bytes(SST[id].sz):id)+"</li>").join("")+
+      "</ul>";
+    bindLinks(p); return;
+  }
+  if(sel===null){
+    p.innerHTML="<h2>Selection</h2><p class='empty'>Click an SSTable to pin it, or a "+
+      "compaction bar in the timeline below. Hover for details. Scroll to zoom the token "+
+      "axis, drag to pan.</p>";
+    return;
+  }
+  const s=SST[sel];
+  const made=[], used=[];
+  for(const f of REC.frames) for(const c of (f.comp||[])){
+    if(c.out.includes(sel)) made.push(c);
+    if(c.in.includes(sel)) used.push(c);
+  }
+  p.innerHTML="<h2>SSTable</h2>"+
+    dl([["name",s.n],["origin","<span class='pill'>"+s.o+"</span>"],
+        ["group",GROUPS[groupIndex(sel)]||"–"],["size",bytes(s.sz)],
+        ["density",bytes(s.d)],["level","L"+s.lvl],["span",frac(s.x1-s.x0)],
+        ["shards@density",s.sc],["generation",s.gen],
+        ["live",live.has(sel)?"yes":"no"]])+
+    (made.length?"<h2>Produced by</h2><ul class='linklist'>"+made.map(c=>
+      "<li data-c='"+REC.frames.findIndex(f=>(f.comp||[]).includes(c))+":"+
+      (REC.frames.find(f=>(f.comp||[]).includes(c)).comp.indexOf(c))+"'>tick "+c.t1+
+      " · L"+c.lvl+" · "+c.in.length+" inputs</li>").join("")+"</ul>":"")+
+    (used.length?"<h2>Consumed by</h2><ul class='linklist'>"+used.map(c=>
+      "<li data-c='"+REC.frames.findIndex(f=>(f.comp||[]).includes(c))+":"+
+      (REC.frames.find(f=>(f.comp||[]).includes(c)).comp.indexOf(c))+"'>tick "+c.t1+
+      " · L"+c.lvl+" · "+c.out.length+" outputs</li>").join("")+"</ul>":"");
+  bindLinks(p);
+}
+function dl(rows){
+  return "<dl class='kv'>"+rows.map(([k,v])=>"<dt>"+k+"</dt><dd>"+v+"</dd>").join("")+"</dl>";
+}
+function bindLinks(p){
+  p.querySelectorAll("[data-id]").forEach(el=>el.onclick=()=>{
+    sel=+el.dataset.id; selComp=null; showPanel(); draw();
+  });
+  p.querySelectorAll("[data-c]").forEach(el=>el.onclick=()=>{
+    const [fi,ci]=el.dataset.c.split(":").map(Number);
+    selComp=REC.frames[fi].comp[ci]; sel=null;
+    setTick(clamp(selComp.t1,0,REC.meta.ticks-1)); showPanel();
+  });
+}
+
+/* ---------- interaction ---------- */
+function setTick(t){
+  tick=clamp(t|0,0,Math.max(0,REC.meta.ticks-1));
+  $("#scrub").value=tick;
+  const ts=REC.meta.tick_seconds;
+  $("#tickread").textContent = REC.meta.kind==="drain"
+    ? "compaction "+tick+" / "+(REC.meta.ticks-1)
+    : (ts? "t"+tick+"  ·  "+secs(tick*ts) : "t"+tick);
+  materialise(tick);
+  const f=frameAt(tick);
+  $("#stats").textContent = f.stat.live+" sstables · "+bytes(f.stat.bytes)+
+    " · pending "+f.stat.pending+(f.stat.inflight?" · "+f.stat.inflight+" running":"");
+  draw();
+}
+function pick(ev){
+  const r=$("#map").getBoundingClientRect();
+  const x=ev.clientX-r.left, y=ev.clientY-r.top;
+  for(let i=hit.length-1;i>=0;i--){
+    const h=hit[i];
+    if(x>=h.x0&&x<=h.x1&&y>=h.y0&&y<=h.y1) return h.id;
+  }
+  return null;
+}
+function tipFor(id){
+  const s=SST[id];
+  return "<b>"+s.n+"</b> <span class='dim'>"+s.o+"</span><br>"+
+    bytes(s.sz)+" over "+frac(s.x1-s.x0)+"<br>"+
+    "<span class='dim'>density</span> "+bytes(s.d)+" <span class='dim'>· L"+s.lvl+
+    " · "+s.sc+" shards at this density</span><br>"+
+    "<span class='dim'>group</span> "+(GROUPS[groupIndex(id)]||"–");
+}
+
+function initEvents(){
+  const map=$("#map"), tip=$("#tip");
+  map.addEventListener("mousemove",ev=>{
+    if(drag){
+      const r=map.getBoundingClientRect();
+      const plotW=r.width-PAD_L-PAD_R;
+      const dx=(ev.clientX-drag.x)/plotW*(zoom.b-zoom.a);
+      let a=drag.a-dx, b=drag.b-dx;
+      if(a<0){ b-=a; a=0; } if(b>1){ a-=(b-1); b=1; }
+      zoom={a:Math.max(0,a),b:Math.min(1,b)}; draw(); return;
+    }
+    const id=pick(ev);
+    if(id===null){ tip.style.display="none"; map.style.cursor="default"; return; }
+    map.style.cursor="pointer";
+    tip.innerHTML=tipFor(id);
+    tip.style.display="block";
+    const tw=tip.offsetWidth, th=tip.offsetHeight;
+    tip.style.left=Math.min(ev.clientX+14, innerWidth-tw-8)+"px";
+    tip.style.top=Math.max(8, Math.min(ev.clientY+14, innerHeight-th-8))+"px";
+  });
+  map.addEventListener("mouseleave",()=>{ tip.style.display="none"; });
+  map.addEventListener("mousedown",ev=>{
+    drag={x:ev.clientX,a:zoom.a,b:zoom.b,moved:false};
+  });
+  addEventListener("mouseup",ev=>{
+    if(drag && Math.abs(ev.clientX-drag.x)<3){
+      const id=pick(ev);
+      if(id!==null){ sel=(sel===id?null:id); selComp=null; showPanel(); }
+      else { sel=null; selComp=null; showPanel(); }
+      draw();
+    }
+    drag=null;
+  });
+  map.addEventListener("wheel",ev=>{
+    ev.preventDefault();
+    const r=map.getBoundingClientRect();
+    const plotW=r.width-PAD_L-PAD_R;
+    const rel=clamp((ev.clientX-r.left-PAD_L)/plotW,0,1);
+    const at=zoom.a+rel*(zoom.b-zoom.a);
+    const k=ev.deltaY>0?1.18:1/1.18;
+    let span=clamp((zoom.b-zoom.a)*k,1e-6,1);
+    let a=at-rel*span, b=a+span;
+    if(a<0){a=0;b=span;} if(b>1){b=1;a=1-span;}
+    zoom={a:a,b:b}; draw();
+  },{passive:false});
+
+  $("#gantt").addEventListener("click",ev=>{
+    const r=ev.target.getBoundingClientRect();
+    const x=ev.clientX-r.left, y=ev.clientY-r.top;
+    for(const row of ganttRows){
+      if(x>=row.x0&&x<=row.x1&&y>=row.y0&&y<=row.y1){
+        selComp=row.c; sel=null; setTick(row.c.t1); showPanel(); return;
+      }
+    }
+    const padL=64, plotW=r.width-padL-12;
+    setTick(Math.round((x-padL)/plotW*(REC.meta.ticks-1)));
+  });
+  $("#series").addEventListener("click",ev=>{
+    const r=ev.target.getBoundingClientRect();
+    const padL=64, plotW=r.width-padL-12;
+    setTick(Math.round((ev.clientX-r.left-padL)/plotW*(REC.meta.ticks-1)));
+  });
+
+  $("#scrub").addEventListener("input",e=>{ selComp=null; setTick(+e.target.value); });
+  $("#colourby").addEventListener("change",e=>{ colourBy=e.target.value; draw(); });
+  $("#gridmode").addEventListener("change",e=>{ gridMode=e.target.value; draw(); });
+  $("#lanemode").addEventListener("change",e=>{ laneMode=e.target.value; draw(); });
+  $("#reset").addEventListener("click",()=>{ zoom={a:0,b:1}; draw(); });
+  $("#play").addEventListener("click",togglePlay);
+  addEventListener("keydown",e=>{
+    if(e.key==="ArrowRight"){ setTick(tick+1); e.preventDefault(); }
+    else if(e.key==="ArrowLeft"){ setTick(tick-1); e.preventDefault(); }
+    else if(e.key===" "){ togglePlay(); e.preventDefault(); }
+    else if(e.key==="Escape"){ sel=null; selComp=null; showPanel(); draw(); }
+  });
+  addEventListener("resize",()=>draw());
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{
+    document.body.dataset.dark = matchMedia("(prefers-color-scheme: dark)").matches?"1":"";
+    draw();
+  });
+}
+function togglePlay(){
+  if(playing){ clearInterval(playing); playing=null; $("#play").textContent="Play";
+    $("#play").classList.remove("on"); return; }
+  $("#play").textContent="Pause"; $("#play").classList.add("on");
+  playing=setInterval(()=>{
+    if(tick>=REC.meta.ticks-1){ togglePlay(); return; }
+    selComp=null; setTick(tick+1);
+  }, 220);
+}
+
+function buildChips(){
+  const box=$("#chips");
+  const origins=new Set(Object.values(SST).map(s=>s.o));
+  let html="";
+  for(const o of [...origins].sort()){
+    html+="<span class='chip on' data-kind='origin' data-v='"+o+"'><i style='background:"+
+      CSS(ORIGIN_VARS[o]||"--d-other")+"'></i>"+o+"</span> ";
+  }
+  if(GROUPS.length>1){
+    const w=groupWeight();
+    const order=GROUPS.map((_,i)=>i).sort((a,b)=>(w.get(b)||0)-(w.get(a)||0)||a-b);
+    const shown=order.slice(0,6);
+    for(const i of shown)
+      html+="<span class='chip on' data-kind='group' data-v='"+i+"'>"+GROUPS[i]+"</span> ";
+    if(order.length>shown.length)
+      html+="<span class='chip more' title='"+
+            order.slice(6).map(i=>GROUPS[i]).join(", ").replace(/'/g,"")+
+            "'>+"+(order.length-shown.length)+" more groups</span>";
+  }
+  box.innerHTML=html;
+  box.querySelectorAll(".chip").forEach(el=>el.onclick=()=>{
+    const kind=el.dataset.kind;
+    const v=kind==="group"?+el.dataset.v:el.dataset.v;
+    if(hidden[kind].has(v)){ hidden[kind].delete(v); el.classList.add("on"); }
+    else { hidden[kind].add(v); el.classList.remove("on"); }
+    draw();   // lane slots are filtered, not recomputed, so heights stay stable
+  });
+}
+
+async function boot(){
+  document.body.dataset.dark = matchMedia("(prefers-color-scheme: dark)").matches?"1":"";
+  const res=await fetch("api/run");
+  REC=await res.json();
+  SST=REC.sst; BANDS=REC.meta.bands; GRIDS=REC.meta.grids; GROUPS=REC.meta.groups;
+  document.title=REC.meta.title+" · UCS Scope";
+  $("#title").textContent=REC.meta.title;
+  $("#kind").textContent=REC.meta.kind;
+  const o=REC.meta.options;
+  $("#opts").textContent=[o.scaling_parameters, "target "+o.target_sstable_size,
+    "min "+o.min_sstable_size, "base "+o.base_shard_count, "growth "+o.sstable_growth,
+    "flush "+bytes(REC.meta.flush_size)+(REC.meta.flush_known?"":" (unknown)")].join("  ·  ");
+  $("#scrub").max=Math.max(0,REC.meta.ticks-1);
+  if(REC.meta.ticks<=1){ $("#scrub").disabled=true; $("#play").disabled=true; }
+  buildChips(); initEvents(); setTick(0); showPanel();
+  // Inspection hook, used by the test suite to drive the page headlessly.
+  window.__scope={
+    state:()=>({tick,sel,selComp,live:live.size,lanes:lanes.length,hit:hit.length,
+                groups:GROUPS.length,bands:BANDS.length,frames:REC.frames.length}),
+    hits:()=>hit.map(h=>({id:h.id,x:(h.x0+h.x1)/2,y:(h.y0+h.y1)/2})),
+    click:(id)=>{sel=(sel===id?null:id);selComp=null;showPanel();draw();return sel;},
+    setTick:setTick, setColour:v=>{colourBy=v;draw();},
+    setGrid:v=>{gridMode=v;draw();}, setLanes:v=>{laneMode=v;draw();},
+    zoomTo:(a,b)=>{zoom={a:a,b:b};draw();},
+    painted:()=>{const cv=$("#map"),g=cv.getContext("2d");
+      const d=g.getImageData(0,0,cv.width,cv.height).data;let n=0;
+      for(let i=3;i<d.length;i+=4) if(d[i]>0) n++;
+      return n/(d.length/4);}
+  };
+}
+boot().catch(e=>{
+  document.querySelector("main").innerHTML=
+    "<div style='padding:24px;font-family:var(--mono);font-size:12px'>Could not load the "+
+    "recording: "+e+"</div>";
+});
+</script>
+</body>
+</html>

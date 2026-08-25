@@ -1,0 +1,25 @@
+Cassandra UCS Simulator
+Copyright 2026 AxonOps
+
+This product includes software derived from Apache Cassandra
+(https://cassandra.apache.org/), Copyright The Apache Software Foundation,
+licensed under the Apache License, Version 2.0.
+
+The modules under ucs/ are a Python transcription of the Unified Compaction
+Strategy from the cassandra-5.0 branch, specifically:
+
+  org.apache.cassandra.db.compaction.UnifiedCompactionStrategy
+  org.apache.cassandra.db.compaction.unified.Controller
+  org.apache.cassandra.db.compaction.ShardManager
+  org.apache.cassandra.db.compaction.ShardManagerNoDisks
+  org.apache.cassandra.db.compaction.ShardTracker
+  org.apache.cassandra.db.compaction.unified.ShardedMultiWriter
+  org.apache.cassandra.db.compaction.unified.UnifiedCompactionTask
+  org.apache.cassandra.db.compaction.CompactionStrategyManager (group routing)
+  org.apache.cassandra.db.compaction.writers.CompactionAwareWriter
+  org.apache.cassandra.utils.Overlaps
+  org.apache.cassandra.utils.FBUtilities (size and percent parsing)
+
+Apache Cassandra and Apache are trademarks of The Apache Software Foundation.
+This project is not affiliated with or endorsed by the Apache Software
+Foundation.
